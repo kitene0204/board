@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>바이브보드 (HTML 버전)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* 커스텀 스크롤바 (가로/세로) */
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(0,0,0,0.15); border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: rgba(0,0,0,0.3); }
+        
+        /* 애니메이션 효과 */
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.2s ease-out forwards; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans antialiased overflow-hidden">
+
+    <!-- 메인 앱 컨테이너 -->
+    <div id="app" class="w-full h-screen flex flex-col"></div>
+
+    <script>
+        // --- 1. 전역 상태 및 데이터 ---
+        const initialData = [
+            {
+                id: 'board-1', title: 'Gemini & 노트북LM & 바이브코딩 (연수용)', color: 'bg-yellow-200',
+                sections: [
+                    {
+                        id: 'sec-1', title: 'Gemini',
+                        posts: [
+                            { id: 'post-1', author: '이창민', date: '8일 전', title: 'Gemini 공식 사이트', content: '구글의 강력한 AI 모델인 제미나이를 만나보세요. 다양한 문서 작업과 아이디어 구상에 활용할 수 있습니다.', attachments: [{ type: 'link', url: 'https://gemini.google.com', name: 'Google Gemini' }] },
+                            { id: 'post-2', author: '이창민', date: '7일 전', title: 'Gemini Gems 소개 및 활용 방법 안내', content: 'Gems는 사용자가 원하는 대로 맞춤 설정할 수 있는 제미나이의 기능입니다. 특정 작업에 특화된 AI 비서를 만들어보세요.\n\n활용 예시:\n- 수업 지도안 작성 도우미\n- 영어 문법 교정기\n- 복잡한 코드 리뷰어', attachments: [{ type: 'document', url: '#', name: 'Gemini Gems 가이드.pdf' }] }
+                        ]
+                    },
+                    {
+                        id: 'sec-2', title: '프롬프트 엔지니어링',
+                        posts: [
+                            { id: 'post-3', author: '이창민', date: '19일 전', title: 'GEMS 만들기 위한 프롬프트', content: '너는 세계 최고의 프롬프트 엔지니어이자 생성형 AI 전문가야. 내가 원하는 것을 입력하면 가장 좋은 결과물이 나올 수 있도록 전문적인 프롬프트를 생성해주는 GEMS를 만들고 싶어.\n\n구글에서 배포한 가이드북을 꼼꼼히 참고해서 작성해줘.', attachments: [] },
+                            { id: 'post-4', author: '이창민', date: '5일 전', title: '프롬프트 생성을 위한 프롬프트 (고급)', content: '# Role (역할)\n당신은 구글 제미나이의 작동 원리를 완벽하게 이해하고 있는 전문가입니다.\n\n# Core Knowledge\n당신이 생성하는 모든 프롬프트는 다음 원칙을 준수해야 합니다...\n\n(내용이 아주 길어도 이제 접혀있어서 깔끔합니다!)', attachments: [] }
+                        ]
+                    },
+                    {
+                        id: 'sec-3', title: '노트북LM',
+                        posts: [
+                            { id: 'post-5', author: '이창민', date: '27일 전', title: 'YouTube to NotebookLM', content: '유튜브 영상을 텍스트로 변환하여 노트북LM의 소스로 활용하는 방법입니다.', attachments: [{ type: 'video', url: 'https://youtube.com', name: '유튜브 활용법' }, { type: 'image', url: 'https://placehold.co/400x200?text=YouTube+Logo', name: '썸네일' }] }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: 'board-2', title: '2학기 학급 운영 아이디어', color: 'bg-green-200',
+                sections: [
+                    { id: 'sec-4', title: '생활지도', posts: [] },
+                    { id: 'sec-5', title: '환경미화', posts: [] }
+                ]
+            }
+        ];
+
+        let state = {
+            boards: initialData,
+            currentBoardId: null, // null 이면 대시보드
+            expandedPosts: new Set()
+        };
+
+        // --- 모달 임시 상태 ---
+        let currentModal = {
+            isOpen: false, sectionId: null, postId: null, attachments: []
+        };
+
+        // --- 2. 유틸리티 함수 ---
+        function escapeHtml(unsafe) {
+            if(!unsafe) return '';
+            return unsafe
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
+
+        function getAttachmentIcon(type) {
+            switch(type) {
+                case 'image': return { icon: 'image', color: 'text-blue-500' };
+                case 'video': return { icon: 'video', color: 'text-red-500' };
+                case 'document': return { icon: 'file-text', color: 'text-green-500' };
+                default: return { icon: 'link', color: 'text-gray-500' };
+            }
+        }
+
+        // --- 3. 렌더링 코어 로직 ---
+        function renderApp() {
+            const app = document.getElementById('app');
+            if (!state.currentBoardId) {
+                app.innerHTML = renderDashboard();
+            } else {
+                app.innerHTML = renderBoardView();
+            }
+            // 아이콘 렌더링
+            lucide.createIcons();
+        }
+
+        // --- 4. 대시보드 뷰 ---
+        function renderDashboard() {
+            let boardsHtml = state.boards.map(board => `
+                <div class="${board.color || 'bg-white'} rounded-xl shadow-md p-6 h-48 flex flex-col justify-between hover:shadow-lg transition relative group cursor-pointer" onclick="goToBoard('${board.id}')">
+                    <h2 class="text-xl font-bold line-clamp-3">${escapeHtml(board.title)}</h2>
+                    <div class="text-sm opacity-70">섹션 ${board.sections.length}개</div>
+                    <button onclick="event.stopPropagation(); deleteBoard('${board.id}')" class="absolute top-3 right-3 p-1.5 rounded-full bg-white/50 hover:bg-red-100 text-gray-600 hover:text-red-600 opacity-0 group-hover:opacity-100 transition">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            return `
+                <div class="flex-1 overflow-y-auto p-8 custom-scrollbar">
+                    <div class="max-w-6xl mx-auto">
+                        <header class="flex justify-between items-center mb-10">
+                            <h1 class="text-3xl font-bold flex items-center gap-2">
+                                <i data-lucide="layout-dashboard" class="text-blue-600 w-8 h-8"></i>
+                                내 바이브보드
+                            </h1>
+                        </header>
+                        <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                            <!-- 새 보드 추가 카드 -->
+                            <div class="bg-white rounded-xl shadow-sm border-2 border-dashed border-gray-300 flex flex-col items-center justify-center p-6 h-48 hover:bg-gray-50 transition">
+                                <input type="text" id="new-board-title" placeholder="새 페이지 제목..." class="mb-4 w-full text-center border-b border-gray-300 focus:outline-none focus:border-blue-500 bg-transparent py-1" onkeydown="if(event.key==='Enter') createBoard()">
+                                <button onclick="createBoard()" class="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-full hover:bg-blue-700 transition font-medium">
+                                    <i data-lucide="plus" class="w-5 h-5"></i> 만들기
+                                </button>
+                            </div>
+                            ${boardsHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- 5. 개별 보드 뷰 ---
+        function renderBoardView() {
+            const board = state.boards.find(b => b.id === state.currentBoardId);
+            if(!board) return '';
+
+            let sectionsHtml = board.sections.map(section => renderSection(section, board.id)).join('');
+
+            return `
+                <div class="flex-1 flex flex-col ${board.color || 'bg-yellow-200'} overflow-hidden">
+                    <!-- 헤더 -->
+                    <header class="px-6 py-4 flex items-center justify-between shadow-sm bg-inherit z-10 shrink-0">
+                        <div class="flex items-center gap-4 flex-1">
+                            <button onclick="goToDashboard()" class="p-2 hover:bg-black/5 rounded-full transition" title="대시보드로 돌아가기">
+                                <i data-lucide="layout-dashboard" class="w-5 h-5 text-gray-800"></i>
+                            </button>
+                            
+                            <div class="group flex items-center gap-2 cursor-pointer hover:bg-black/5 px-2 py-1 rounded transition" onclick="editBoardTitle('${board.id}')">
+                                <h1 class="text-2xl font-bold text-gray-900">${escapeHtml(board.title)}</h1>
+                                <i data-lucide="edit-2" class="w-4 h-4 opacity-0 group-hover:opacity-50"></i>
+                            </div>
+                        </div>
+                        
+                        <div class="flex gap-2">
+                           <button onclick="openShareModal()" class="flex items-center gap-2 bg-white/80 hover:bg-white px-4 py-2 rounded-full font-medium shadow-sm transition text-gray-800">
+                               <i data-lucide="share-2" class="w-4 h-4"></i> 공유
+                           </button>
+                        </div>
+                    </header>
+
+                    <!-- 수평 스크롤 영역 -->
+                    <main class="flex-1 overflow-x-auto overflow-y-hidden p-6 flex gap-6 items-start custom-scrollbar">
+                        ${sectionsHtml}
+                        <!-- 섹션 추가 버튼 -->
+                        <div class="min-w-[300px] w-[300px] shrink-0">
+                            <button onclick="addSection('${board.id}')" class="w-full py-3 px-4 bg-white/40 hover:bg-white/60 rounded-xl font-bold text-gray-700 flex items-center justify-center gap-2 transition">
+                                <i data-lucide="plus" class="w-5 h-5"></i> 섹션 추가
+                            </button>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        // --- 6. 섹션 및 포스트 렌더링 ---
+        function renderSection(section, boardId) {
+            let postsHtml = section.posts.map(post => renderPost(post, section.id)).join('');
+
+            return `
+                <div class="min-w-[320px] w-[320px] max-w-[320px] h-full shrink-0 flex flex-col gap-3">
+                    <!-- 섹션 헤더 -->
+                    <div class="flex items-center justify-between px-1 group">
+                        <h3 class="font-bold px-2 py-1 cursor-pointer hover:bg-black/5 rounded flex-1 flex items-center justify-between text-gray-900" onclick="editSectionTitle('${boardId}', '${section.id}')">
+                            ${escapeHtml(section.title)}
+                            <button onclick="event.stopPropagation(); deleteSection('${boardId}', '${section.id}')" class="p-1 hover:bg-red-200 rounded text-red-600 opacity-0 group-hover:opacity-100 transition">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </h3>
+                    </div>
+
+                    <!-- 포스트 추가 버튼 -->
+                    <button onclick="openPostModal('${section.id}')" class="w-full py-3 bg-white/50 hover:bg-white rounded-xl shadow-sm border border-transparent hover:border-gray-200 flex items-center justify-center transition shrink-0">
+                        <i data-lucide="plus" class="w-6 h-6 text-gray-500"></i>
+                    </button>
+
+                    <!-- 포스트 리스트 -->
+                    <div class="flex flex-col gap-3 overflow-y-auto pb-4 custom-scrollbar">
+                        ${postsHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPost(post, sectionId) {
+            const isExpanded = state.expandedPosts.has(post.id);
+            
+            // 첨부파일 요약 아이콘 렌더링
+            let attachmentIndicators = '';
+            if(!isExpanded && post.attachments && post.attachments.length > 0) {
+                attachmentIndicators = `<div class="flex gap-2 mt-2">` + post.attachments.map(att => {
+                    const iconData = getAttachmentIcon(att.type);
+                    return `<div class="flex items-center gap-1 text-xs bg-gray-100 px-2 py-1 rounded"><i data-lucide="${iconData.icon}" class="w-3.5 h-3.5 ${iconData.color}"></i></div>`;
+                }).join('') + `</div>`;
+            }
+
+            // 전체 첨부파일 목록 렌더링
+            let fullAttachments = '';
+            if(isExpanded && post.attachments && post.attachments.length > 0) {
+                fullAttachments = `<div class="space-y-2 mt-4">` + post.attachments.map(att => {
+                    const iconData = getAttachmentIcon(att.type);
+                    return `
+                        <a href="${escapeHtml(att.url)}" target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:bg-gray-50 transition group/link">
+                            <div class="bg-gray-100 p-2 rounded group-hover/link:bg-white transition">
+                               <i data-lucide="${iconData.icon}" class="w-4 h-4 ${iconData.color}"></i>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <div class="text-sm font-medium text-gray-800 truncate">${escapeHtml(att.name || att.url)}</div>
+                                <div class="text-xs text-gray-400 truncate">${escapeHtml(att.url)}</div>
+                            </div>
+                        </a>
+                    `;
+                }).join('') + `</div>`;
+            }
+
+            return `
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col group shrink-0">
+                    <!-- 항시 노출되는 헤더 (아코디언 트리거) -->
+                    <div class="p-4 cursor-pointer hover:bg-gray-50 transition ${isExpanded ? 'border-b border-gray-100 bg-gray-50' : ''}" onclick="togglePost('${post.id}')">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-2">
+                                <div class="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center text-xs font-bold text-blue-800">${escapeHtml(post.author.charAt(0))}</div>
+                                <span class="text-xs font-medium text-gray-600">${escapeHtml(post.author)}</span>
+                                <span class="text-xs text-gray-400">• ${escapeHtml(post.date)}</span>
+                            </div>
+                            
+                            <div class="flex items-center gap-1">
+                                <!-- 수정/삭제 (hover 시) -->
+                                <div class="opacity-0 group-hover:opacity-100 transition flex items-center">
+                                    <button onclick="event.stopPropagation(); openPostModal('${sectionId}', '${post.id}')" class="p-1.5 hover:bg-gray-200 rounded text-gray-500" title="수정">
+                                        <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                    <button onclick="event.stopPropagation(); deletePost('${state.currentBoardId}', '${sectionId}', '${post.id}')" class="p-1.5 hover:bg-red-100 rounded text-red-500" title="삭제">
+                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                                <button class="p-1 text-gray-400 hover:text-gray-800">
+                                    <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-5 h-5"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <h4 class="font-bold text-[15px] ${isExpanded ? 'text-gray-900' : 'text-gray-800 line-clamp-2'}">
+                            ${escapeHtml(post.title)}
+                        </h4>
+                        
+                        ${!isExpanded && post.content ? `<p class="text-sm text-gray-500 mt-1 line-clamp-1">${escapeHtml(post.content)}</p>` : ''}
+                        ${attachmentIndicators}
+                    </div>
+
+                    <!-- 펼쳐지는 본문 영역 -->
+                    ${isExpanded ? `
+                    <div class="p-4 bg-white animate-fade-in">
+                        <div class="whitespace-pre-wrap text-sm text-gray-700 leading-relaxed">${escapeHtml(post.content)}</div>
+                        ${fullAttachments}
+                    </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        // --- 7. 인터랙션 함수 ---
+        function goToDashboard() {
+            state.currentBoardId = null;
+            renderApp();
+        }
+
+        function goToBoard(id) {
+            state.currentBoardId = id;
+            renderApp();
+        }
+
+        function createBoard() {
+            const input = document.getElementById('new-board-title');
+            const title = input ? input.value.trim() : '';
+            const newBoard = {
+                id: `board-${Date.now()}`,
+                title: title || '새로운 보드',
+                color: 'bg-yellow-200',
+                sections: []
+            };
+            state.boards.push(newBoard);
+            state.currentBoardId = newBoard.id;
+            renderApp();
+        }
+
+        function deleteBoard(id) {
+            if(confirm('이 보드를 정말 삭제하시겠습니까?')) {
+                state.boards = state.boards.filter(b => b.id !== id);
+                renderApp();
+            }
+        }
+
+        function editBoardTitle(boardId) {
+            const board = state.boards.find(b => b.id === boardId);
+            const newTitle = prompt('보드 제목을 변경하세요:', board.title);
+            if(newTitle !== null && newTitle.trim() !== '') {
+                board.title = newTitle.trim();
+                renderApp();
+            }
+        }
+
+        function addSection(boardId) {
+            const board = state.boards.find(b => b.id === boardId);
+            board.sections.push({ id: `sec-${Date.now()}`, title: '새 섹션', posts: [] });
+            renderApp();
+        }
+
+        function deleteSection(boardId, sectionId) {
+            if(confirm('이 섹션을 삭제하시겠습니까? 안의 게시물도 모두 삭제됩니다.')) {
+                const board = state.boards.find(b => b.id === boardId);
+                board.sections = board.sections.filter(s => s.id !== sectionId);
+                renderApp();
+            }
+        }
+
+        function editSectionTitle(boardId, sectionId) {
+            const board = state.boards.find(b => b.id === boardId);
+            const section = board.sections.find(s => s.id === sectionId);
+            const newTitle = prompt('섹션 이름을 변경하세요:', section.title);
+            if(newTitle !== null && newTitle.trim() !== '') {
+                section.title = newTitle.trim();
+                renderApp();
+            }
+        }
+
+        function togglePost(postId) {
+            if(state.expandedPosts.has(postId)) {
+                state.expandedPosts.delete(postId);
+            } else {
+                state.expandedPosts.add(postId);
+            }
+            renderApp(); // 데이터 주도 렌더링
+        }
+
+        function deletePost(boardId, sectionId, postId) {
+            if(confirm('이 게시물을 삭제하시겠습니까?')) {
+                const board = state.boards.find(b => b.id === boardId);
+                const section = board.sections.find(s => s.id === sectionId);
+                section.posts = section.posts.filter(p => p.id !== postId);
+                renderApp();
+            }
+        }
+
+        // --- 8. 게시물 작성 모달 로직 ---
+        function openPostModal(sectionId, postId = null) {
+            currentModal.sectionId = sectionId;
+            currentModal.postId = postId;
+            
+            const board = state.boards.find(b => b.id === state.currentBoardId);
+            const section = board.sections.find(s => s.id === sectionId);
+            
+            let initialTitle = '';
+            let initialContent = '';
+            currentModal.attachments = [];
+
+            if (postId) {
+                const post = section.posts.find(p => p.id === postId);
+                if(post) {
+                    initialTitle = post.title;
+                    initialContent = post.content || '';
+                    currentModal.attachments = post.attachments ? [...post.attachments] : [];
+                }
+            }
+
+            const modalHtml = `
+                <div id="post-modal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div class="bg-white rounded-xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto flex flex-col animate-fade-in">
+                        <div class="flex justify-between items-center p-4 border-b">
+                            <h3 class="font-bold text-lg text-gray-800">${postId ? '게시물 수정' : '새 게시물 작성'}</h3>
+                            <button onclick="closePostModal()" class="p-1 hover:bg-gray-100 rounded-full text-gray-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+                        </div>
+                        <div class="p-4 flex flex-col gap-4">
+                            <input type="text" id="modal-title" placeholder="제목" value="${escapeHtml(initialTitle)}" class="w-full text-lg font-bold border-none focus:outline-none placeholder-gray-400 text-gray-900" autofocus>
+                            <textarea id="modal-content" placeholder="내용을 입력하세요... (길게 작성해도 접혀서 보입니다)" class="w-full min-h-[150px] resize-y border-none focus:outline-none placeholder-gray-400 text-sm leading-relaxed text-gray-700">${escapeHtml(initialContent)}</textarea>
+                            
+                            <!-- 첨부파일 영역 -->
+                            <div class="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                                <h4 class="text-sm font-medium text-gray-700 mb-2 flex items-center gap-1">
+                                    <i data-lucide="paperclip" class="w-3.5 h-3.5"></i> 첨부 추가
+                                </h4>
+                                <div class="flex flex-col gap-2">
+                                    <div class="flex gap-2">
+                                        <select id="modal-att-type" class="text-sm border rounded p-1.5 bg-white text-gray-700 outline-none">
+                                            <option value="link">링크</option><option value="image">이미지 URL</option><option value="video">동영상 URL</option><option value="document">문서 URL</option>
+                                        </select>
+                                        <input type="text" id="modal-att-name" placeholder="이름 (선택)" class="flex-1 text-sm border rounded p-1.5 outline-none focus:border-blue-400">
+                                    </div>
+                                    <div class="flex gap-2">
+                                        <input type="text" id="modal-att-url" placeholder="URL 주소를 입력하세요" onkeydown="if(event.key==='Enter') addAttachment()" class="flex-1 text-sm border rounded p-1.5 outline-none focus:border-blue-400">
+                                        <button onclick="addAttachment()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm px-3 rounded font-medium transition">추가</button>
+                                    </div>
+                                </div>
+                                <!-- 추가된 첨부파일 리스트 렌더링 영역 -->
+                                <div id="modal-att-list" class="mt-3 space-y-1"></div>
+                            </div>
+                        </div>
+                        <div class="p-4 border-t bg-gray-50 flex justify-end gap-2 shrink-0">
+                            <button onclick="closePostModal()" class="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200 rounded-lg transition">취소</button>
+                            <button onclick="savePost()" class="px-4 py-2 text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 rounded-lg transition">저장</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+            renderAttachmentList(); // 초기 리스트 렌더링
+            lucide.createIcons();
+        }
+
+        function closePostModal() {
+            const modal = document.getElementById('post-modal');
+            if(modal) modal.remove();
+        }
+
+        function renderAttachmentList() {
+            const listContainer = document.getElementById('modal-att-list');
+            if(!listContainer) return;
+            
+            if(currentModal.attachments.length === 0) {
+                listContainer.innerHTML = '';
+                return;
+            }
+
+            listContainer.innerHTML = currentModal.attachments.map((att, i) => {
+                const iconData = getAttachmentIcon(att.type);
+                return `
+                    <div class="flex justify-between items-center bg-white p-2 border rounded text-sm group">
+                        <div class="flex items-center gap-2 truncate">
+                            <i data-lucide="${iconData.icon}" class="w-3.5 h-3.5 ${iconData.color} shrink-0"></i>
+                            <span class="truncate max-w-[200px] text-gray-700">${escapeHtml(att.name || att.url)}</span>
+                        </div>
+                        <button onclick="removeAttachment(${i})" class="text-red-500 hover:bg-red-50 p-1 rounded opacity-50 group-hover:opacity-100 transition">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function addAttachment() {
+            const typeInput = document.getElementById('modal-att-type').value;
+            const nameInput = document.getElementById('modal-att-name').value;
+            const urlInput = document.getElementById('modal-att-url').value;
+
+            if(!urlInput.trim()) return;
+
+            currentModal.attachments.push({
+                type: typeInput,
+                url: urlInput,
+                name: nameInput.trim() || (typeInput === 'link' ? '웹 링크' : '첨부 파일')
+            });
+
+            document.getElementById('modal-att-name').value = '';
+            document.getElementById('modal-att-url').value = '';
+            renderAttachmentList();
+        }
+
+        function removeAttachment(index) {
+            currentModal.attachments.splice(index, 1);
+            renderAttachmentList();
+        }
+
+        function savePost() {
+            const title = document.getElementById('modal-title').value;
+            const content = document.getElementById('modal-content').value;
+
+            if(!title.trim()) {
+                alert('제목을 입력해주세요.');
+                return;
+            }
+
+            const board = state.boards.find(b => b.id === state.currentBoardId);
+            const section = board.sections.find(s => s.id === currentModal.sectionId);
+
+            if (currentModal.postId) {
+                // 수정
+                const post = section.posts.find(p => p.id === currentModal.postId);
+                post.title = title;
+                post.content = content;
+                post.attachments = [...currentModal.attachments];
+            } else {
+                // 새 글
+                section.posts.unshift({
+                    id: `post-${Date.now()}`,
+                    author: '작성자',
+                    date: '방금 전',
+                    title: title,
+                    content: content,
+                    attachments: [...currentModal.attachments]
+                });
+            }
+
+            closePostModal();
+            renderApp();
+        }
+
+        // --- 9. 공유 모달 로직 (QR & 링크) ---
+        function openShareModal() {
+            const board = state.boards.find(b => b.id === state.currentBoardId);
+            const shareUrl = `${window.location.origin}/board/${board.id}`;
+            const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(shareUrl)}`;
+
+            const modalHtml = `
+                <div id="share-modal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden flex flex-col animate-fade-in">
+                        <div class="flex justify-between items-center p-4 border-b">
+                            <h3 class="font-bold text-lg flex items-center gap-2 text-gray-800">
+                                <i data-lucide="share-2" class="w-4 h-4"></i> 공유하기
+                            </h3>
+                            <button onclick="closeShareModal()" class="p-1 hover:bg-gray-100 rounded-full text-gray-600 transition"><i data-lucide="x" class="w-5 h-5"></i></button>
+                        </div>
+                        <div class="p-6 flex flex-col items-center gap-6">
+                            <div class="text-center">
+                                <p class="font-bold text-gray-800 mb-1 break-keep">${escapeHtml(board.title)}</p>
+                                <p class="text-sm text-gray-500">QR 코드를 스캔하거나 링크를 복사하여 공유하세요.</p>
+                            </div>
+                            <div class="bg-white p-3 border border-gray-200 rounded-xl shadow-sm">
+                                <img src="${qrUrl}" alt="QR Code" class="w-[150px] h-[150px]" />
+                            </div>
+                            <div class="w-full">
+                                <div class="flex bg-gray-50 border border-gray-200 rounded-lg overflow-hidden focus-within:border-blue-400 transition">
+                                    <input type="text" id="share-url-input" readonly value="${escapeHtml(shareUrl)}" class="flex-1 bg-transparent px-3 py-2 text-sm text-gray-600 focus:outline-none" />
+                                    <button id="copy-btn" onclick="copyShareLink()" class="flex items-center gap-1 px-4 py-2 text-sm font-medium transition bg-blue-600 text-white hover:bg-blue-700 shrink-0">
+                                        <i data-lucide="copy" class="w-3.5 h-3.5"></i> 복사
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+            lucide.createIcons();
+        }
+
+        function closeShareModal() {
+            const modal = document.getElementById('share-modal');
+            if(modal) modal.remove();
+        }
+
+        function copyShareLink() {
+            const input = document.getElementById('share-url-input');
+            const btn = document.getElementById('copy-btn');
+            
+            // iFrame 안전 복사 로직
+            const tempInput = document.createElement('textarea');
+            tempInput.value = input.value;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            // 버튼 시각적 피드백
+            btn.innerHTML = `<i data-lucide="check" class="w-3.5 h-3.5"></i> 복사됨`;
+            btn.classList.replace('bg-blue-600', 'bg-green-500');
+            btn.classList.replace('hover:bg-blue-700', 'hover:bg-green-600');
+            lucide.createIcons();
+
+            setTimeout(() => {
+                if(document.getElementById('copy-btn')) {
+                    btn.innerHTML = `<i data-lucide="copy" class="w-3.5 h-3.5"></i> 복사`;
+                    btn.classList.replace('bg-green-500', 'bg-blue-600');
+                    btn.classList.replace('hover:bg-green-600', 'hover:bg-blue-700');
+                    lucide.createIcons();
+                }
+            }, 2000);
+        }
+
+        // --- 초기 앱 구동 ---
+        renderApp();
+    </script>
+</body>
+</html>
